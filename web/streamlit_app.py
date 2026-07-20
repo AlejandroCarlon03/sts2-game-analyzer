@@ -5,6 +5,10 @@ read only ``progress.save``. This version imports :mod:`sts2.analytics`, so the
 desktop app and the web view cannot drift apart, and it gains everything the
 run history unlocked: per-run detail, card impact, trends and death analysis.
 
+Navigation is a column of sidebar buttons rather than tabs, so the page list
+sits alongside the filters and the export panel instead of competing with the
+page's own content for horizontal space.
+
 Run with::
 
     streamlit run web/streamlit_app.py
@@ -13,6 +17,7 @@ Run with::
 from __future__ import annotations
 
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # Allow running directly from a checkout without installing the package.
@@ -25,6 +30,7 @@ import streamlit as st  # noqa: E402
 from sts2 import analytics as A  # noqa: E402
 from sts2.analytics.stats import fmt_time  # noqa: E402
 from sts2.core import RunCache, discover, parse_progress, profile_from_saves_dir  # noqa: E402
+from sts2.export import build_workbook, export_groups  # noqa: E402
 
 # Palette shared with the desktop app's theme module.
 BG, PANEL, BORDER = "#0D0D12", "#16141E", "#2A2030"
@@ -40,6 +46,10 @@ CHARACTER_COLORS = {
     "Ryoshu": "#C87040",
 }
 
+PAGES = ["Overview", "Characters", "Runs", "Cards", "Trends", "Deaths"]
+ALL_CHARACTERS = "All characters"
+ALL_MODES = "All modes"
+
 st.set_page_config(page_title="STS2 Analyzer", page_icon="⚔️", layout="wide")
 
 st.markdown(
@@ -50,16 +60,68 @@ html, body, [class*="css"] {{ font-family: 'Crimson Pro', Georgia, serif; color:
 .stApp {{ background: {BG}; }}
 h1, h2, h3 {{ font-family: 'Cinzel', serif !important; color: {GOLD} !important; }}
 [data-testid="stSidebar"] {{ background: #111118; border-right: 1px solid {BORDER}; }}
+
+/* ---- metric cards ----
+   Every card gets the same height regardless of whether it carries a caption,
+   so the row reads as one band instead of a ragged skyline. */
 [data-testid="stMetric"] {{
-    background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; padding: 14px 18px;
+    background: {PANEL};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    padding: 14px 18px 16px;
+    min-height: 118px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
 }}
 [data-testid="stMetricLabel"] {{ color: {MUTED}; font-size: .75rem; letter-spacing: .08em; }}
-[data-testid="stMetricValue"] {{ font-family: 'Cinzel', serif !important; color: {TEXT}; }}
+[data-testid="stMetricValue"] {{
+    font-family: 'Cinzel', serif !important; color: {TEXT}; line-height: 1.25;
+}}
+/* Captions are plain context, not deltas -- kill the coloured arrow so
+   "43 losses" does not render as a green improvement. */
+[data-testid="stMetricDelta"] svg {{ display: none; }}
+[data-testid="stMetricDelta"] {{ color: {MUTED} !important; font-size: .78rem; padding-left: 0; }}
+
+/* ---- sidebar navigation buttons ---- */
+[data-testid="stSidebar"] .stButton > button {{
+    width: 100%;
+    text-align: left;
+    justify-content: flex-start;
+    background: #16141E;
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    color: #9A8AB0;
+    font-family: 'Cinzel', serif;
+    font-size: .82rem;
+    letter-spacing: .10em;
+    padding: .55rem .9rem;
+    margin-bottom: .3rem;
+    transition: none;
+}}
+[data-testid="stSidebar"] .stButton > button:hover {{
+    border-color: #4A3A6A; color: {TEXT}; background: #1C1A28;
+}}
+/* The active page uses a primary-type button, which Streamlit tags for us. */
+[data-testid="stSidebar"] .stButton > button[kind="primary"] {{
+    background: #3A2A50;
+    border: 1px solid {GOLD};
+    color: #D4AA60;
+}}
+[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {{
+    background: #46345F; color: #E8C88A;
+}}
+
 .stTabs button {{ font-family: 'Cinzel', serif; letter-spacing: .08em; color: #6A5080; }}
 .stTabs button[aria-selected="true"] {{ color: {GOLD}; }}
 .note {{
     background: {PANEL}; border: 1px solid {BORDER}; border-left: 3px solid {GOLD};
     border-radius: 6px; padding: 11px 15px; color: #B0A090; font-size: .88rem; line-height: 1.55;
+}}
+.sidebar-heading {{
+    font-family: 'Cinzel', serif; font-size: .70rem; letter-spacing: .16em;
+    color: #6A5080; text-transform: uppercase; margin: 1.1rem 0 .45rem;
+    padding-bottom: 5px; border-bottom: 1px solid {BORDER};
 }}
 </style>
 """,
@@ -71,15 +133,24 @@ def note(text: str) -> None:
     st.markdown(f'<div class="note">{text}</div>', unsafe_allow_html=True)
 
 
+def sidebar_heading(text: str) -> None:
+    st.markdown(f'<div class="sidebar-heading">{text}</div>', unsafe_allow_html=True)
+
+
 def style(fig: go.Figure, height: int = 320) -> go.Figure:
     """Apply the shared dark theme to a Plotly figure."""
+    # Setting a title font on a figure whose title text is None makes Plotly
+    # render the literal string "undefined" above the plot, so the text is
+    # pinned to an explicit string. Charts that sit under an st.subheader
+    # deliberately have none.
+    title_text = fig.layout.title.text or ""
     fig.update_layout(
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         font=dict(color=MUTED, family="Crimson Pro"),
-        margin=dict(l=6, r=6, t=34, b=6),
+        margin=dict(l=6, r=6, t=34 if title_text else 12, b=6),
         height=height,
-        title_font=dict(color=GOLD, family="Cinzel", size=15),
+        title=dict(text=title_text, font=dict(color=GOLD, family="Cinzel", size=15)),
         legend=dict(bgcolor="rgba(0,0,0,0)"),
     )
     fig.update_xaxes(showgrid=False, zeroline=False, linecolor=BORDER)
@@ -94,10 +165,11 @@ def wr_color(pct: float) -> str:
 @st.cache_resource(show_spinner=False)
 def load(saves_dir: str | None):
     """Parse a profile. Cached so Streamlit reruns do not re-read 29 MB."""
+    profiles = discover()
     profile = (
         profile_from_saves_dir(Path(saves_dir))
         if saves_dir
-        else (discover()[0] if discover() else None)
+        else (profiles[0] if profiles else None)
     )
     if profile is None:
         return None, None, []
@@ -107,10 +179,28 @@ def load(saves_dir: str | None):
     return profile, progress, runs
 
 
-# -- sidebar ---------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Sidebar: navigation, filters, export
+# --------------------------------------------------------------------------
+
+if "page" not in st.session_state:
+    st.session_state.page = PAGES[0]
 
 with st.sidebar:
     st.markdown("## ⚔️ STS2 Analyzer")
+
+    sidebar_heading("Pages")
+    for name in PAGES:
+        # type="primary" is how the active page gets its highlighted styling.
+        if st.button(
+            name.upper(),
+            key=f"nav_{name}",
+            type="primary" if st.session_state.page == name else "secondary",
+        ):
+            st.session_state.page = name
+            st.rerun()
+
+    sidebar_heading("Save profile")
     profiles = discover()
     if profiles:
         labels = {p.label: str(p.saves_dir) for p in profiles}
@@ -118,7 +208,6 @@ with st.sidebar:
         saves_dir = labels[chosen]
     else:
         saves_dir = st.text_input("Path to a 'saves' folder") or None
-    st.markdown("---")
 
 profile, progress, runs = load(saves_dir)
 
@@ -131,35 +220,97 @@ if not runs:
     st.stop()
 
 with st.sidebar:
-    characters = sorted({r.character_name for r in runs})
-    picked = st.multiselect("Characters", characters, default=characters)
-    modes = st.multiselect("Mode", ["Solo", "Co-op"], default=["Solo", "Co-op"])
+    sidebar_heading("Filters")
+
+    # Single-select dropdowns defaulting to everything, rather than multiselect
+    # chips: the common case is "show me all of it", and that should need no
+    # interaction and take one line.
+    character_options = [ALL_CHARACTERS, *sorted({r.character_name for r in runs})]
+    character_choice = st.selectbox("Character", character_options, index=0)
+
+    mode_options = [ALL_MODES, "Solo", "Co-op"]
+    mode_choice = st.selectbox("Mode", mode_options, index=0)
+
     hide_abandoned = st.checkbox("Hide abandoned runs")
-    st.markdown("---")
-    st.caption(f"{profile.saves_dir}")
 
 filtered = [
     r
     for r in runs
-    if r.character_name in picked
-    and (("Co-op" if r.is_multiplayer else "Solo") in modes)
+    if (character_choice == ALL_CHARACTERS or r.character_name == character_choice)
+    and (
+        mode_choice == ALL_MODES
+        or ("Co-op" if r.is_multiplayer else "Solo") == mode_choice
+    )
     and not (hide_abandoned and r.was_abandoned)
 ]
+
+with st.sidebar:
+    sidebar_heading("Export")
+    with st.popover("⬇  EXPORT TO EXCEL", width="stretch"):
+        st.markdown("**Choose what to export**")
+        st.caption(
+            "One sheet per table, in a single .xlsx workbook. "
+            "Reflects the filters currently applied."
+        )
+
+        groups = export_groups()
+        # Everything is selected by default and the user deselects what they do
+        # not want. Convenience "select all" / "clear" buttons were tried first,
+        # but they need st.rerun() to update the widget, and a rerun closes the
+        # popover -- so the user had to reopen it just to reach the download.
+        if "export_groups" not in st.session_state:
+            st.session_state.export_groups = list(groups)
+
+        picked_groups = st.multiselect(
+            "Data sets",
+            groups,
+            key="export_groups",
+            label_visibility="collapsed",
+            placeholder="Choose data sets...",
+        )
+
+        if not picked_groups:
+            st.info("Pick at least one data set.")
+        elif not filtered:
+            st.warning("No runs match the current filters.")
+        else:
+            stamp = datetime.now().strftime("%Y%m%d-%H%M")
+            workbook = build_workbook(filtered, progress, picked_groups)
+            st.download_button(
+                f"Download workbook ({len(workbook) // 1024} KB)",
+                data=workbook,
+                file_name=f"sts2-analyzer-{stamp}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+                type="primary",
+            )
+
+    st.caption(f"{len(filtered)} of {len(runs)} runs shown")
+    st.caption(f"{profile.saves_dir}")
+
 if not filtered:
+    st.title("STS2 Analyzer")
     st.warning("No runs match the current filters.")
     st.stop()
 
-# -- header ----------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Header
+# --------------------------------------------------------------------------
 
 s = A.summarise(filtered, progress)
 st.title("STS2 Analyzer")
 
 cols = st.columns(5)
-cols[0].metric("Runs", f"{s.total_runs:,}", f"{s.abandoned} abandoned")
-cols[1].metric("Win rate", f"{s.win_rate:.1f}%", f"95% CI {s.ci_low:.0f}-{s.ci_high:.0f}%")
-cols[2].metric("Wins", s.wins, f"{s.losses} losses")
-cols[3].metric("Playtime", fmt_time(s.total_playtime))
-cols[4].metric("Best ascension", s.best_ascension)
+cols[0].metric("Runs", f"{s.total_runs:,}", f"{s.abandoned} abandoned", delta_color="off")
+cols[1].metric(
+    "Win rate", f"{s.win_rate:.1f}%", f"95% CI {s.ci_low:.0f}-{s.ci_high:.0f}%",
+    delta_color="off",
+)
+cols[2].metric("Wins", f"{s.wins}", f"{s.losses} losses", delta_color="off")
+cols[3].metric("Playtime", fmt_time(s.total_playtime), f"{s.floors_climbed:,} floors",
+               delta_color="off")
+cols[4].metric("Best ascension", f"{s.best_ascension}", f"{s.unique_cards_seen} cards seen",
+               delta_color="off")
 
 note(
     "Every win rate carries a 95% Wilson confidence interval. At these sample sizes a "
@@ -167,11 +318,13 @@ note(
     "still move. Rankings sort by the interval's lower bound, not the point estimate."
 )
 
-tabs = st.tabs(["OVERVIEW", "CHARACTERS", "RUNS", "CARDS", "TRENDS", "DEATHS"])
+page = st.session_state.page
 
-# -- overview --------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Overview
+# --------------------------------------------------------------------------
 
-with tabs[0]:
+if page == "Overview":
     left, right = st.columns(2)
 
     with left:
@@ -187,8 +340,8 @@ with tabs[0]:
             )
         )
         fig.update_yaxes(range=[0, 115], ticksuffix="%", title_text="Win rate")
-        st.plotly_chart(style(fig), use_container_width=True)
-        st.dataframe(A.solo_vs_coop(filtered), use_container_width=True, hide_index=True)
+        st.plotly_chart(style(fig), width="stretch")
+        st.dataframe(A.solo_vs_coop(filtered), width="stretch", hide_index=True)
 
     with right:
         st.subheader("Win rate by character")
@@ -210,8 +363,8 @@ with tabs[0]:
             )
         )
         fig.update_yaxes(range=[0, 115], ticksuffix="%", title_text="Win rate")
-        st.plotly_chart(style(fig), use_container_width=True)
-        st.dataframe(chars, use_container_width=True, hide_index=True)
+        st.plotly_chart(style(fig), width="stretch")
+        st.dataframe(chars, width="stretch", hide_index=True)
 
     if progress:
         st.subheader("Data source reconciliation")
@@ -222,51 +375,62 @@ with tabs[0]:
             "lifetime playtime and floors come from progress.save."
         )
         st.dataframe(
-            A.source_reconciliation(filtered, progress), use_container_width=True, hide_index=True
+            A.source_reconciliation(filtered, progress), width="stretch",
+            hide_index=True,
         )
 
-# -- characters ------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Characters
+# --------------------------------------------------------------------------
 
-with tabs[1]:
-    who = st.selectbox("Character", sorted({r.character_name for r in filtered}))
+elif page == "Characters":
+    available = sorted({r.character_name for r in filtered})
+    who = st.selectbox("Character", available)
     pool = [r for r in filtered if r.character_name == who]
     row = A.character_summary(pool).iloc[0]
 
     cols = st.columns(5)
-    cols[0].metric("Runs", int(row["runs"]))
+    cols[0].metric("Runs", f"{int(row['runs'])}", f"{int(row['losses'])} losses",
+                   delta_color="off")
     cols[1].metric("Win rate", f"{row['win_rate']:.1f}%",
-                   f"CI {row['ci_low']:.0f}-{row['ci_high']:.0f}%")
-    cols[2].metric("Max ascension", int(row["max_ascension"]))
-    cols[3].metric("Avg floors", f"{row['avg_floors']:.1f}")
-    cols[4].metric("Fastest win", fmt_time(int(row["fastest_win"])))
+                   f"CI {row['ci_low']:.0f}-{row['ci_high']:.0f}%", delta_color="off")
+    cols[2].metric("Max ascension", f"{int(row['max_ascension'])}",
+                   f"avg {row['avg_ascension']:.1f}", delta_color="off")
+    cols[3].metric("Avg floors", f"{row['avg_floors']:.1f}",
+                   f"avg {fmt_time(int(row['avg_run_time']))}", delta_color="off")
+    cols[4].metric("Fastest win", fmt_time(int(row["fastest_win"])), " ", delta_color="off")
 
     asc = A.ascension_breakdown(pool, who)
     if not asc.empty:
-        fig = px.bar(asc, x="ascension", y="win_rate",
-                     color="win_rate", color_continuous_scale=[[0, RED], [0.5, GOLD], [1, GREEN]],
-                     title=f"{who} win rate by ascension")
+        fig = px.bar(
+            asc, x="ascension", y="win_rate", color="win_rate",
+            color_continuous_scale=[[0, RED], [0.5, GOLD], [1, GREEN]],
+            title=f"{who} win rate by ascension",
+        )
         fig.update_yaxes(range=[0, 115], ticksuffix="%", title_text="Win rate")
-        st.plotly_chart(style(fig), use_container_width=True)
-        st.dataframe(asc, use_container_width=True, hide_index=True)
+        st.plotly_chart(style(fig), width="stretch")
+        st.dataframe(asc, width="stretch", hide_index=True)
 
     if progress:
         c1, c2 = st.columns(2)
         with c1:
             st.subheader("Ancients")
             st.dataframe(A.character_ancients(progress, who),
-                         use_container_width=True, hide_index=True)
+                         width="stretch", hide_index=True)
         with c2:
             st.subheader("Hardest fights")
             st.dataframe(A.hardest_encounters(progress, who).head(20),
-                         use_container_width=True, hide_index=True)
+                         width="stretch", hide_index=True)
 
-# -- runs ------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Runs
+# --------------------------------------------------------------------------
 
-with tabs[2]:
+elif page == "Runs":
     timeline = A.run_timeline(filtered)
     st.dataframe(
         timeline.drop(columns=["path", "timestamp", "index", "win"]),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         height=420,
     )
@@ -285,11 +449,16 @@ with tabs[2]:
     else:
         cols = st.columns(5)
         cols[0].metric("Result", "Victory" if picked_run.win else "Defeat",
-                       picked_run.killed_by or None)
-        cols[1].metric("Floors", picked_run.floors_reached)
-        cols[2].metric("Duration", fmt_time(picked_run.run_time))
-        cols[3].metric("Final deck", picked_run.deck_size)
-        cols[4].metric("Elites", picked_run.elites_fought)
+                       picked_run.killed_by or " ", delta_color="off")
+        cols[1].metric("Floors", f"{picked_run.floors_reached}",
+                       f"{picked_run.acts_reached} acts", delta_color="off")
+        cols[2].metric("Duration", fmt_time(picked_run.run_time), picked_run.build_id,
+                       delta_color="off")
+        cols[3].metric("Final deck", f"{picked_run.deck_size}",
+                       f"{len(picked_run.relics)} relics", delta_color="off")
+        cols[4].metric("Elites", f"{picked_run.elites_fought}",
+                       "Solo" if not picked_run.is_multiplayer
+                       else f"{picked_run.player_count} players", delta_color="off")
 
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=curve["floor"], y=curve["current_hp"], name="HP",
@@ -301,7 +470,7 @@ with tabs[2]:
             fig.add_trace(go.Scatter(x=sub["floor"], y=sub["current_hp"], mode="markers",
                                      name=label, marker=dict(color=col, size=10)))
         fig.update_layout(title="Health through the run")
-        st.plotly_chart(style(fig), use_container_width=True)
+        st.plotly_chart(style(fig), width="stretch")
 
         fig = go.Figure(go.Scatter(x=curve["floor"], y=curve["current_gold"], name="Gold",
                                    line=dict(color=GOLD, width=2)))
@@ -309,13 +478,15 @@ with tabs[2]:
         fig.add_trace(go.Scatter(x=shops["floor"], y=shops["current_gold"], mode="markers",
                                  name="Shop", marker=dict(color=BLUE, size=10)))
         fig.update_layout(title="Gold")
-        st.plotly_chart(style(fig, 260), use_container_width=True)
+        st.plotly_chart(style(fig, 260), width="stretch")
 
-        st.dataframe(curve, use_container_width=True, hide_index=True, height=300)
+        st.dataframe(curve, width="stretch", hide_index=True, height=300)
 
-# -- cards -----------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Cards
+# --------------------------------------------------------------------------
 
-with tabs[3]:
+elif page == "Cards":
     min_n = st.slider("Minimum appearances", 2, 30, 5)
     impact = A.card_impact(filtered, min_n)
 
@@ -342,8 +513,8 @@ with tabs[3]:
         )
         fig.update_layout(title="Strongest cards, with 95% confidence intervals")
         fig.update_yaxes(range=[0, 118], ticksuffix="%", title_text="Win rate")
-        st.plotly_chart(style(fig, 380), use_container_width=True)
-        st.dataframe(impact, use_container_width=True, hide_index=True, height=340)
+        st.plotly_chart(style(fig, 380), width="stretch")
+        st.dataframe(impact, width="stretch", hide_index=True, height=340)
 
         combined = A.pick_vs_impact(filtered, min_n)
         if not combined.empty:
@@ -358,15 +529,17 @@ with tabs[3]:
             with c1:
                 st.markdown("**Underrated** — skipped often, but win")
                 st.dataframe(combined[combined["verdict"] == "underrated"][cols_shown].head(12),
-                             use_container_width=True, hide_index=True)
+                             width="stretch", hide_index=True)
             with c2:
                 st.markdown("**Overrated** — taken often, but lose")
                 st.dataframe(combined[combined["verdict"] == "overrated"][cols_shown].tail(12),
-                             use_container_width=True, hide_index=True)
+                             width="stretch", hide_index=True)
 
-# -- trends ----------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Trends
+# --------------------------------------------------------------------------
 
-with tabs[4]:
+elif page == "Trends":
     rolling = A.rolling_win_rate(filtered, 20)
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=rolling["index"], y=rolling["rolling_win_rate"],
@@ -374,8 +547,8 @@ with tabs[4]:
     fig.add_trace(go.Scatter(x=rolling["index"], y=rolling["cumulative_win_rate"],
                              name="Cumulative", line=dict(color=MUTED, width=1.5)))
     fig.update_layout(title="Win rate over time")
-    fig.update_yaxes(range=[0, 105], ticksuffix="%")
-    st.plotly_chart(style(fig), use_container_width=True)
+    fig.update_yaxes(range=[0, 105], ticksuffix="%", title_text="Win rate")
+    st.plotly_chart(style(fig), width="stretch")
 
     asc = A.ascension_progression(filtered)
     fig = go.Figure()
@@ -384,7 +557,8 @@ with tabs[4]:
     fig.add_trace(go.Scatter(x=asc["index"], y=asc["max_so_far"], name="Highest reached",
                              line=dict(color=GOLD, width=2)))
     fig.update_layout(title="Ascension progression")
-    st.plotly_chart(style(fig, 260), use_container_width=True)
+    fig.update_yaxes(title_text="Ascension")
+    st.plotly_chart(style(fig, 260), width="stretch")
     note(
         "A falling win rate alongside a rising ascension level is expected -- the difficulty "
         "is climbing underneath it. Compare within an ascension band before concluding "
@@ -394,20 +568,21 @@ with tabs[4]:
     c1, c2 = st.columns(2)
     with c1:
         st.subheader("By patch")
-        patches = A.by_patch(filtered)
-        st.dataframe(patches, use_container_width=True, hide_index=True)
+        st.dataframe(A.by_patch(filtered), width="stretch", hide_index=True)
     with c2:
         st.subheader("By month")
-        st.dataframe(A.by_month(filtered), use_container_width=True, hide_index=True)
+        st.dataframe(A.by_month(filtered), width="stretch", hide_index=True)
     note(
         "Balance changes between patches make those figures not strictly comparable, and "
         "most patches carry few runs -- the 'reliable' column marks those meeting the "
         "minimum sample."
     )
 
-# -- deaths ----------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Deaths
+# --------------------------------------------------------------------------
 
-with tabs[5]:
+elif page == "Deaths":
     killers = A.killers(filtered, 15)
     if killers.empty:
         st.info("No recorded deaths in the current selection.")
@@ -418,16 +593,16 @@ with tabs[5]:
         )
         fig = px.bar(killers, x="killer", y="deaths", title="What ends runs")
         fig.update_traces(marker_color=RED)
-        st.plotly_chart(style(fig), use_container_width=True)
-        st.dataframe(killers, use_container_width=True, hide_index=True)
+        st.plotly_chart(style(fig), width="stretch")
+        st.dataframe(killers, width="stretch", hide_index=True)
 
         c1, c2 = st.columns(2)
         with c1:
             st.subheader("Death floors")
-            st.dataframe(A.death_floors(filtered), use_container_width=True, hide_index=True)
+            st.dataframe(A.death_floors(filtered), width="stretch", hide_index=True)
         with c2:
             st.subheader("Act survival")
-            st.dataframe(A.act_survival(filtered), use_container_width=True, hide_index=True)
+            st.dataframe(A.act_survival(filtered), width="stretch", hide_index=True)
 
     st.subheader("Elites fought vs win rate")
     elites = A.elite_appetite(filtered)
@@ -437,7 +612,7 @@ with tabs[5]:
                text=[f"n={n}" for n in elites["runs"]], textposition="outside")
     )
     fig.update_yaxes(range=[0, 118], ticksuffix="%", title_text="Win rate")
-    st.plotly_chart(style(fig), use_container_width=True)
+    st.plotly_chart(style(fig), width="stretch")
     note(
         "Partly survivorship: a run that dies on floor 4 never had the chance to fight five "
         "elites, so the low buckets are filled with runs that ended early for other reasons. "
@@ -445,4 +620,4 @@ with tabs[5]:
     )
 
     st.subheader("Rest site choices")
-    st.dataframe(A.rest_site_choices(filtered), use_container_width=True, hide_index=True)
+    st.dataframe(A.rest_site_choices(filtered), width="stretch", hide_index=True)

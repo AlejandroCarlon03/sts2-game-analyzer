@@ -21,6 +21,7 @@ Ships as a single double-clickable `STS2Analyzer.exe` — no Python required.
 | **Cards** | Win-rate impact per card against a matched baseline, with Wilson confidence intervals, plus real reward-screen pick rates and the gap between the two. |
 | **Trends** | Rolling and cumulative win rate, ascension progression, and performance per game patch. |
 | **Deaths** | What ends runs, at which floor and act, and the routing decisions around it. |
+| **Export** | Any combination of the above to a multi-sheet `.xlsx` workbook, honouring the filters currently applied. |
 
 ![Run detail](docs/screenshots/run_detail.png)
 
@@ -44,6 +45,10 @@ python -m sts2 --cli             # console report
 python -m sts2 --export out/     # CSV export
 streamlit run web/streamlit_app.py   # web dashboard
 ```
+
+The web dashboard's sidebar carries page navigation, the character and mode
+filters, and an **Export to Excel** panel that writes any combination of the
+data sets to one multi-sheet workbook, reflecting whatever filters are applied.
 
 **Build the executable:**
 
@@ -79,10 +84,10 @@ share every calculation instead of reimplementing it twice.
                         └───────────┬───────────┘
                     ┌───────────────┼───────────────┐
                     ▼               ▼               ▼
-            ┌──────────────┐ ┌────────────┐ ┌──────────────┐
-            │ ui/ PySide6  │ │ export/    │ │ web/         │
-            │ desktop app  │ │ CSV·console│ │ Streamlit    │
-            └──────────────┘ └────────────┘ └──────────────┘
+            ┌──────────────┐ ┌────────────────┐ ┌──────────────┐
+            │ ui/ PySide6  │ │ export/        │ │ web/         │
+            │ desktop app  │ │ xlsx·CSV·text  │ │ Streamlit    │
+            └──────────────┘ └────────────────┘ └──────────────┘
 ```
 
 ```
@@ -91,7 +96,7 @@ src/sts2/
 ├── analytics/   stats.py  overview.py  characters.py  cards.py
 │                trends.py  deaths.py  paths.py
 ├── ui/          app.py  theme.py  widgets.py  loader.py  pages/
-└── export/      report.py  csv_export.py
+└── export/      report.py  csv_export.py  excel.py
 ```
 
 ---
@@ -165,7 +170,7 @@ the elite-count chart.
 ## Testing
 
 ```bash
-pytest            # 83 tests
+pytest            # 104 tests
 ruff check src    # lint
 ```
 
