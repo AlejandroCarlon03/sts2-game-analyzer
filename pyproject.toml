@@ -11,11 +11,14 @@ requires-python = ">=3.11"
 dependencies = [
     "PySide6>=6.6",
     "pandas>=2.0",
+    "xlsxwriter>=3.1",
 ]
 
 [project.optional-dependencies]
 web = ["streamlit>=1.30", "plotly>=5.18"]
-dev = ["pytest>=8.0", "ruff>=0.4", "pyinstaller>=6.0"]
+# openpyxl is a test-only dependency: xlsxwriter writes workbooks but cannot
+# read them back, and the export tests assert on what actually landed on disk.
+dev = ["pytest>=8.0", "ruff>=0.4", "pyinstaller>=6.0", "openpyxl>=3.1"]
 
 [project.scripts]
 sts2 = "sts2.__main__:main"
