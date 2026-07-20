@@ -1,0 +1,34 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Build output
+build/
+dist/
+
+# IDE
+.idea/
+.vscode/
+
+# Personal save data -- never commit these, they contain Steam IDs
+*.save
+*.run
+*.run.backup
+saves/
+history/
+
+# The original single-file script, superseded by src/sts2/. Kept on disk for
+# reference but never committed: it hardcodes an absolute save path including
+# a Steam ID, which would be permanent once in history.
+Parser.py
+
+# Local cache
+cache.db

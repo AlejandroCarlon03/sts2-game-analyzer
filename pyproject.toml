@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sts2-analyzer"
+version = "1.0.0"
+description = "Desktop analytics for Slay the Spire 2 run history"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.6",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+web = ["streamlit>=1.30", "plotly>=5.18"]
+dev = ["pytest>=8.0", "ruff>=0.4", "pyinstaller>=6.0"]
+
+[project.scripts]
+sts2 = "sts2.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sts2 = ["../../assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = [
+    # Qt's model/view API defines these defaults itself; matching the C++
+    # signature means calling QModelIndex() in the argument list.
+    "B008",
+    # The sequences zipped here are built together and are the same length by
+    # construction; strict= would only add noise.
+    "B905",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Long lines in these are prose inside user-facing strings, which reads worse
+# when wrapped mid-sentence.
+"src/sts2/ui/pages/*.py" = ["E501"]
+"src/sts2/analytics/*.py" = ["E501"]
