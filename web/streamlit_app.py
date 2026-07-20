@@ -83,33 +83,34 @@ h1, h2, h3 {{ font-family: 'Cinzel', serif !important; color: {GOLD} !important;
 [data-testid="stMetricDelta"] svg {{ display: none; }}
 [data-testid="stMetricDelta"] {{ color: {MUTED} !important; font-size: .78rem; padding-left: 0; }}
 
-/* ---- sidebar navigation buttons ---- */
-[data-testid="stSidebar"] .stButton > button {{
+/* ---- sidebar controls ----
+   The page picker is a plain selectbox, styled to read as the primary control
+   in the sidebar rather than as just another filter. */
+[data-testid="stSidebar"] [data-testid="stSelectbox"] div[data-baseweb="select"] > div {{
+    background: #16141E;
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+}}
+#page-picker + div [data-baseweb="select"] > div {{
+    border-color: #4A3A6A !important;
+    font-family: 'Cinzel', serif;
+    letter-spacing: .08em;
+    color: #D4AA60 !important;
+}}
+
+/* Export popover trigger */
+[data-testid="stSidebar"] [data-testid="stPopover"] button {{
     width: 100%;
-    text-align: left;
-    justify-content: flex-start;
     background: #16141E;
     border: 1px solid {BORDER};
     border-radius: 8px;
     color: #9A8AB0;
     font-family: 'Cinzel', serif;
-    font-size: .82rem;
+    font-size: .78rem;
     letter-spacing: .10em;
-    padding: .55rem .9rem;
-    margin-bottom: .3rem;
-    transition: none;
 }}
-[data-testid="stSidebar"] .stButton > button:hover {{
+[data-testid="stSidebar"] [data-testid="stPopover"] button:hover {{
     border-color: #4A3A6A; color: {TEXT}; background: #1C1A28;
-}}
-/* The active page uses a primary-type button, which Streamlit tags for us. */
-[data-testid="stSidebar"] .stButton > button[kind="primary"] {{
-    background: #3A2A50;
-    border: 1px solid {GOLD};
-    color: #D4AA60;
-}}
-[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {{
-    background: #46345F; color: #E8C88A;
 }}
 
 .stTabs button {{ font-family: 'Cinzel', serif; letter-spacing: .08em; color: #6A5080; }}
@@ -183,22 +184,22 @@ def load(saves_dir: str | None):
 # Sidebar: navigation, filters, export
 # --------------------------------------------------------------------------
 
-if "page" not in st.session_state:
-    st.session_state.page = PAGES[0]
+# The current page is mirrored into the query string, so a page can be
+# bookmarked, reloaded or linked to -- and so the screenshot tool can drive the
+# app by URL instead of synthesising clicks.
+_requested = st.query_params.get("page")
+_page_index = PAGES.index(_requested) if _requested in PAGES else 0
 
 with st.sidebar:
     st.markdown("## ⚔️ STS2 Analyzer")
 
-    sidebar_heading("Pages")
-    for name in PAGES:
-        # type="primary" is how the active page gets its highlighted styling.
-        if st.button(
-            name.upper(),
-            key=f"nav_{name}",
-            type="primary" if st.session_state.page == name else "secondary",
-        ):
-            st.session_state.page = name
-            st.rerun()
+    sidebar_heading("Page")
+    st.markdown('<div id="page-picker"></div>', unsafe_allow_html=True)
+    page = st.selectbox(
+        "Page", PAGES, index=_page_index, label_visibility="collapsed"
+    )
+    if st.query_params.get("page") != page:
+        st.query_params["page"] = page
 
     sidebar_heading("Save profile")
     profiles = discover()
@@ -317,8 +318,6 @@ note(
     "point estimate alone is misleading -- the interval shows how far the number could "
     "still move. Rankings sort by the interval's lower bound, not the point estimate."
 )
-
-page = st.session_state.page
 
 # --------------------------------------------------------------------------
 # Overview

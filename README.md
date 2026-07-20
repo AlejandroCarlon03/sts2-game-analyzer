@@ -25,6 +25,11 @@ Ships as a single double-clickable `STS2Analyzer.exe` — no Python required.
 
 ![Run detail](docs/screenshots/run_detail.png)
 
+The same engine also drives a Streamlit dashboard, with page navigation,
+filters and the Excel export gathered in the sidebar:
+
+![Web dashboard](docs/screenshots/web-overview.png)
+
 ---
 
 ## Install and run
@@ -49,6 +54,22 @@ streamlit run web/streamlit_app.py   # web dashboard
 The web dashboard's sidebar carries page navigation, the character and mode
 filters, and an **Export to Excel** panel that writes any combination of the
 data sets to one multi-sheet workbook, reflecting whatever filters are applied.
+The selected page is mirrored into the query string, so `?page=Cards` links
+straight to a page.
+
+**Regenerate the screenshots:**
+
+```bash
+python tools/make_icon.py            # assets/icon.ico
+python tools/make_screenshots.py     # docs/screenshots/*.png   (desktop app)
+python tools/make_web_screenshots.py # docs/screenshots/web-*.png (dashboard)
+```
+
+Both screenshot tools redact the Steam ID and absolute save path before
+capturing — these images ship in a public repository. The web tool starts the
+dashboard on a free port, drives it through `?page=`, and shuts it down again;
+it renders with QtWebEngine, which already ships inside PySide6, so it needs no
+browser-automation stack.
 
 **Build the executable:**
 
