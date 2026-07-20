@@ -56,9 +56,12 @@ REDACT_JS = r"""
 })();
 """
 
-# QtWebEngine autofocuses the first control on load, which expands the page
-# selectbox and covers the filters beneath it. Blur it and send Escape so the
-# sidebar is captured at rest.
+# QtWebEngine autofocuses the first control on load, which can expand a
+# dropdown over the controls beneath it. Blur and dismiss so the sidebar is
+# captured at rest, then scroll back to the top: Streamlit restores the
+# previous scroll offset across a rerun, which otherwise cuts the page title
+# and the metric row out of the shot. Streamlit scrolls an inner container
+# rather than the window, so both are reset.
 DISMISS_JS = r"""
 (function () {
   if (document.activeElement && document.activeElement.blur) {
@@ -67,7 +70,10 @@ DISMISS_JS = r"""
   document.body.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true })
   );
-  document.body.click();
+  window.scrollTo(0, 0);
+  document.querySelectorAll("*").forEach(function (el) {
+    if (el.scrollTop) { el.scrollTop = 0; }
+  });
   return true;
 })();
 """

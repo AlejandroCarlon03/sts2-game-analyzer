@@ -50,6 +50,9 @@ PAGES = ["Overview", "Characters", "Runs", "Cards", "Trends", "Deaths"]
 ALL_CHARACTERS = "All characters"
 ALL_MODES = "All modes"
 
+NAV_HEIGHT = 54
+GOLD_BRIGHT = "#D4AA60"
+
 st.set_page_config(page_title="STS2 Analyzer", page_icon="⚔️", layout="wide")
 
 st.markdown(
@@ -83,19 +86,71 @@ h1, h2, h3 {{ font-family: 'Cinzel', serif !important; color: {GOLD} !important;
 [data-testid="stMetricDelta"] svg {{ display: none; }}
 [data-testid="stMetricDelta"] {{ color: {MUTED} !important; font-size: .78rem; padding-left: 0; }}
 
-/* ---- sidebar controls ----
-   The page picker is a plain selectbox, styled to read as the primary control
-   in the sidebar rather than as just another filter. */
+/* ---- top navigation bar ----
+   Streamlit's own header is an empty strip, so it is hidden and this bar takes
+   its place: a full-width site nav above both the sidebar and the content.
+   Links are plain anchors carrying ?page=, which the app already reads, so
+   navigation needs no JavaScript and each page stays linkable. */
+[data-testid="stHeader"] {{ display: none; }}
+
+.st-key-topnav {{
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: {NAV_HEIGHT}px;
+    background: #0B0B10;
+    border-bottom: 1px solid {BORDER};
+    align-items: center;
+    gap: 2px !important;
+    padding: 0 24px;
+    z-index: 1000000;
+    overflow-x: auto;
+    overflow-y: hidden;
+}}
+.topnav-brand {{
+    font-family: 'Cinzel', serif;
+    font-size: .95rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    color: {GOLD};
+    margin-right: 20px;
+    white-space: nowrap;
+}}
+/* Buttons styled as nav links: no chrome, underline marks the active page. */
+.st-key-topnav [data-testid="stButton"] button {{
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    color: #B9AECB !important;
+    font-family: 'Cinzel', serif;
+    font-size: .78rem;
+    font-weight: 600;
+    letter-spacing: .10em;
+    padding: 4px 13px 3px !important;
+    white-space: nowrap;
+    box-shadow: none !important;
+}}
+.st-key-topnav [data-testid="stButton"] button:hover {{
+    color: {TEXT} !important;
+    border-bottom-color: #4A3A6A !important;
+}}
+.st-key-topnav [data-testid="stButton"] button[kind="primary"] {{
+    color: {GOLD_BRIGHT} !important;
+    border-bottom-color: {GOLD} !important;
+}}
+.st-key-topnav [data-testid="stButton"] button:focus {{ box-shadow: none !important; }}
+
+/* Push the sidebar and the content clear of the fixed bar. */
+[data-testid="stSidebar"] {{ top: {NAV_HEIGHT}px !important; }}
+[data-testid="stAppViewContainer"] > section > div.block-container {{
+    padding-top: {NAV_HEIGHT + 20}px;
+}}
+
+/* ---- sidebar controls ---- */
 [data-testid="stSidebar"] [data-testid="stSelectbox"] div[data-baseweb="select"] > div {{
     background: #16141E;
     border: 1px solid {BORDER};
     border-radius: 8px;
-}}
-#page-picker + div [data-baseweb="select"] > div {{
-    border-color: #4A3A6A !important;
-    font-family: 'Cinzel', serif;
-    letter-spacing: .08em;
-    color: #D4AA60 !important;
 }}
 
 /* Export popover trigger */
@@ -136,6 +191,31 @@ def note(text: str) -> None:
 
 def sidebar_heading(text: str) -> None:
     st.markdown(f'<div class="sidebar-heading">{text}</div>', unsafe_allow_html=True)
+
+
+def top_nav(current: str) -> None:
+    """Render the fixed top navigation bar.
+
+    Real Streamlit buttons in a keyed horizontal container, positioned into the
+    header strip by CSS. Plain ``<a href="?page=...">`` anchors were tried
+    first and do not work: Streamlit is a single-page app, and a navigation
+    that changes only the query string never reaches the server, so the link
+    highlighted but the page never changed. Buttons rerun natively, and the
+    query parameter is kept in step so pages stay linkable.
+    """
+    with st.container(key="topnav", horizontal=True, vertical_alignment="center"):
+        st.markdown(
+            '<span class="topnav-brand">&#9876; STS2 ANALYZER</span>',
+            unsafe_allow_html=True,
+        )
+        for name in PAGES:
+            if st.button(
+                name.upper(),
+                key=f"nav_{name}",
+                type="primary" if name == current else "secondary",
+            ):
+                st.query_params["page"] = name
+                st.rerun()
 
 
 def style(fig: go.Figure, height: int = 320) -> go.Figure:
@@ -184,23 +264,14 @@ def load(saves_dir: str | None):
 # Sidebar: navigation, filters, export
 # --------------------------------------------------------------------------
 
-# The current page is mirrored into the query string, so a page can be
-# bookmarked, reloaded or linked to -- and so the screenshot tool can drive the
-# app by URL instead of synthesising clicks.
+# The page comes straight from the query string, which the top nav sets. An
+# unrecognised value falls back to Overview rather than erroring.
 _requested = st.query_params.get("page")
-_page_index = PAGES.index(_requested) if _requested in PAGES else 0
+page = _requested if _requested in PAGES else PAGES[0]
+
+top_nav(page)
 
 with st.sidebar:
-    st.markdown("## ⚔️ STS2 Analyzer")
-
-    sidebar_heading("Page")
-    st.markdown('<div id="page-picker"></div>', unsafe_allow_html=True)
-    page = st.selectbox(
-        "Page", PAGES, index=_page_index, label_visibility="collapsed"
-    )
-    if st.query_params.get("page") != page:
-        st.query_params["page"] = page
-
     sidebar_heading("Save profile")
     profiles = discover()
     if profiles:
