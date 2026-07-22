@@ -16,6 +16,7 @@ Run with::
 
 from __future__ import annotations
 
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +31,13 @@ import streamlit as st  # noqa: E402
 from sts2 import analytics as A  # noqa: E402
 from sts2.analytics.stats import fmt_time  # noqa: E402
 from sts2.core import RunCache, discover, parse_progress, profile_from_saves_dir  # noqa: E402
+from sts2.demo import demo_saves_dir  # noqa: E402
 from sts2.export import build_workbook, export_groups  # noqa: E402
+
+# The public deployment has no game installed, so discovery finds nothing and
+# the app falls back to a bundled synthetic dataset. STS2_DEMO=1 forces that
+# path on a machine that does have saves (useful for screenshots and testing).
+FORCE_DEMO = os.environ.get("STS2_DEMO") == "1"
 
 # Palette shared with the desktop app's theme module.
 BG, PANEL, BORDER = "#0D0D12", "#16141E", "#2A2030"
@@ -273,15 +280,27 @@ top_nav(page)
 
 with st.sidebar:
     sidebar_heading("Save profile")
-    profiles = discover()
+    profiles = [] if FORCE_DEMO else discover()
     if profiles:
         labels = {p.label: str(p.saves_dir) for p in profiles}
         chosen = st.selectbox("Profile", list(labels), label_visibility="collapsed")
         saves_dir = labels[chosen]
+        using_demo = False
     else:
-        saves_dir = st.text_input("Path to a 'saves' folder") or None
+        manual = None if FORCE_DEMO else (st.text_input("Path to a 'saves' folder") or None)
+        using_demo = manual is None
+        saves_dir = manual or str(demo_saves_dir())
+    if using_demo:
+        st.caption("🎲 Demo data — synthetic runs, no game required.")
 
 profile, progress, runs = load(saves_dir)
+
+if using_demo:
+    st.info(
+        "**Demo mode** — no Slay the Spire 2 save data was found, so this is a "
+        "bundled synthetic dataset. Install the app locally to analyze your own runs.",
+        icon="🎲",
+    )
 
 if not runs:
     st.title("STS2 Analyzer")

@@ -1,5 +1,12 @@
 # STS2 Analyzer
 
+[![CI](https://github.com/AlejandroCarlon03/sts2-game-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/AlejandroCarlon03/sts2-game-analyzer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/AlejandroCarlon03/sts2-game-analyzer?include_prereleases&label=download)](https://github.com/AlejandroCarlon03/sts2-game-analyzer/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**[▶ Live demo](https://sts2-analyzer.streamlit.app)** — the web dashboard on a
+bundled synthetic dataset, no install needed.
+
 A desktop analytics application for *Slay the Spire 2* save data. It parses the
 game's per-run telemetry and answers questions the in-game statistics screen
 cannot: which cards actually correlate with winning, where runs tend to end, and
@@ -56,6 +63,10 @@ filters, and an **Export to Excel** panel that writes any combination of the
 data sets to one multi-sheet workbook, reflecting whatever filters are applied.
 The selected page is mirrored into the query string, so `?page=Cards` links
 straight to a page.
+
+Without any save data (or with `STS2_DEMO=1` set), the web dashboard falls
+back to a bundled synthetic dataset — the same mode the
+[live demo](https://sts2-analyzer.streamlit.app) runs in.
 
 **Regenerate the screenshots:**
 

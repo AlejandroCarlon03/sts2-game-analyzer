@@ -1,0 +1,10 @@
+# Streamlit Community Cloud deployment manifest.
+#
+# pyproject.toml stays the source of truth for local installs; this file exists
+# because Streamlit Cloud installs from requirements.txt and must NOT pull the
+# desktop-only PySide6 dependency (~150 MB, unused by the web app). The app
+# adds src/ to sys.path itself, so the package is not pip-installed here.
+streamlit>=1.30
+plotly>=5.18
+pandas>=2.0
+xlsxwriter>=3.1

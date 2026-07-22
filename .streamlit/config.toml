@@ -1,0 +1,12 @@
+# Base theme for the web dashboard, matching the desktop app's palette
+# (src/sts2/ui/theme.py). The app's own CSS handles the fine detail; this
+# keeps Streamlit's native widgets (selectboxes, popovers, toasts) on-palette.
+[theme]
+base = "dark"
+primaryColor = "#C8A060"
+backgroundColor = "#0D0D12"
+secondaryBackgroundColor = "#16141E"
+textColor = "#E8E0D0"
+
+[browser]
+gatherUsageStats = false
